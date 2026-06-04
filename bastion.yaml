@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'AWS CloudFormation Template for a single-instance bastion host'
+Description: 'AWS CloudFormation Template for a single-instance bastion host with IR Playbook containment capabilities'
 Parameters:
   AvailabilityZone:
     Type: AWS::EC2::AvailabilityZone::Name
@@ -65,6 +65,7 @@ Resources:
     Properties:
       RouteTableId: !Ref RouteTable
       SubnetId: !Ref Subnet10
+
   BastionInstance:
     Type: AWS::EC2::Instance
     Properties:
@@ -72,18 +73,49 @@ Resources:
       ImageId: !Ref LatestAmiId
       InstanceType:
         !FindInMap [EnvironmentTypeToInstanceType, !Ref EnvironmentType, InstanceType]
+      # ==============================================================================
+      # INCIDENT RESPONSE PLAYBOOK: CONTAINMENT & ISOLATION
+      # Scenario: Anomalous network activity detected originating from the Bastion host.
+      # 
+      # STEP 1: Identify the compromised or anomalous instance ID via AWS Console or CLI.
+      # STEP 2: Isolate the instance by swapping the Security Group assignment below.
+      #         - CRITICAL: Comment out '- !Ref InboundAccessSecurityGroup'
+      #         - CRITICAL: Uncomment '- !Ref IsolationSecurityGroup'
+      # STEP 3: Take an EBS snapshot of the root volume for forensic analysis.
+      # STEP 4: Review AWS VPC Flow Logs and CloudTrail events to identify the breach root cause.
+      # STEP 5: Do NOT terminate the instance until volatile memory/forensics are collected.
+      # ==============================================================================
+      # PLAYBOOK ADDENDUM - SHELL ACCESS:
+      # To allow secure shell access exclusively from inside the internal network (VPC), 
+      # ensure the assigned security group's ingress CidrIp matches the internal VPC CidrBlock (10.0.0.0/16)
+      # instead of using a wide-open public mapping (0.0.0.0/0).
+      # ==============================================================================
       SecurityGroups: 
         - !Ref 'InboundAccessSecurityGroup'
+        # - !Ref 'IsolationSecurityGroup' # UNCOMMENT THIS LINE DURING INCIDENT RESPONSE TO ISOLATE
       KeyName: !Ref 'KeyName'
+
   InboundAccessSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: "Allow inbound tcp on SSH port"
+      VpcId: !Ref VPC
       SecurityGroupIngress:
       - IpProtocol: tcp
-        FromPort: 22
+      - FromPort: 22
         ToPort: 22
         CidrIp: 0.0.0.0/0
+
+  # NEW RESOURCE: Isolated Security Group for Incident Response Containment
+  IsolationSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "CRITICAL: Isolation Security Group - Blocks all Inbound and Outbound traffic for IR Containment"
+      VpcId: !Ref VPC
+      # By explicitly omitting 'SecurityGroupIngress', AWS blocks ALL inbound traffic.
+      SecurityGroupIngress: []
+      # Overriding default outbound behavior to block ALL egress traffic.
+      SecurityGroupEgress: []
 
 Outputs:
   InstanceId:
@@ -92,4 +124,3 @@ Outputs:
   URI:
     Description: URI that points to public SSH end point
     Value: !Sub ssh://${BastionInstance.PublicDnsName}
-
